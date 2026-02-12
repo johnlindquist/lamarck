@@ -131,12 +131,12 @@ export function truncateForContext(
 
 export function log(msg: string, verbose = false): void {
   if (verbose || process.env.CLAUDE_IMPROVE_VERBOSE === "true" || process.env.CLAUDE_IMPROVE_VERBOSE === "1") {
-    console.error(`[claude-improve]`, msg);
+    console.error(`[lamarck]`, msg);
   }
 }
 
 export function warn(msg: string): void {
-  console.error(`[claude-improve] WARNING:`, msg);
+  console.error(`[lamarck] WARNING:`, msg);
 }
 
 // --- File I/O ---

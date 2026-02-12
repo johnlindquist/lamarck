@@ -33,6 +33,7 @@ import { loadPlaybook, savePlaybook } from "./playbook.js";
 import { exportClaudeMemory } from "./export.js";
 import { withLock } from "./lock.js";
 import { ensureDir, expandPath, hashContent, log, now, warn } from "./utils.js";
+import { createProgress } from "./progress.js";
 import {
   createEmptyState,
   loadState,
@@ -597,13 +598,18 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
       true
     );
 
+    const progress = createProgress();
+
     if (selected.length === 0) {
+      progress.info("No new sessions to process.");
       if (!dryRun) {
         await saveState(statePath, state);
       }
       log("state=done selected=0", true);
       return result;
     }
+
+    progress.info(`Found ${selected.length} session${selected.length === 1 ? "" : "s"} to process.`);
 
     for (const [projectId, entries] of byProject.entries()) {
       const { projectDir, playbookPath, processedLogPath, projectLockPath } = resolveProjectPaths(
@@ -639,10 +645,13 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
         let projectShouldExportMemory = true;
 
         // Phase 1: Generate diaries from sessions
-        for (const entry of entries) {
+        for (let entryIdx = 0; entryIdx < entries.length; entryIdx++) {
+          const entry = entries[entryIdx];
           const sessionId = normalizeSessionId(entry.sessionId);
           const queueKey = sessionKey(projectId, sessionId);
           const sessionPath = resolveSessionPath(projectId, sessionId, opts.config);
+          const displayName = entry.display ? entry.display.slice(0, 50) : sessionId.slice(0, 12);
+          progress.step(entryIdx + 1, entries.length, `Extracting diary — ${displayName}`);
 
           if (!includeProcessed && processedSessions.has(sessionId)) {
             result.sessionReports.push({
@@ -729,6 +738,7 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
               `state=batch_reflect_start projectId=${projectId} diaries=${pendingDiaryBatch.length} existingBullets=${playbook.bullets.length}`,
               true
             );
+            progress.start(`Reflecting on ${pendingDiaryBatch.length} ${pendingDiaryBatch.length === 1 ? "diary" : "diaries"}...`);
 
             const reflection = await runBatchReflector(
               makeReflectorOutputSchema(8),
@@ -746,6 +756,7 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
             result.deltasAccepted += gated.accepted.length;
             result.deltasRejected += gated.rejected.length;
 
+            progress.stop(`Reflection done — ${gated.accepted.length} learning${gated.accepted.length === 1 ? "" : "s"} accepted, ${gated.rejected.length} rejected.`);
             log(
               `state=batch_reflect_done projectId=${projectId} generated=${reflection.deltas.length} accepted=${gated.accepted.length} rejected=${gated.rejected.length}`,
               true
@@ -813,6 +824,7 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
               });
             }
           } catch (error: unknown) {
+            progress.stop("Reflection failed.");
             for (const failedEntry of pendingDiaryBatch) {
               const errorMsg = toErrorMessage(error);
               warn(`Batch reflection failed for ${failedEntry.sessionId}: ${errorMsg}`);
@@ -836,14 +848,19 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
         // Phase 3: Persist
         if (!dryRun) {
           if (playbookChanged) {
+            progress.start("Saving playbook...");
             await savePlaybook(playbook, playbookPath, { updateLastReflection: true });
+            progress.stop("Playbook saved.");
 
             // Export to Claude memory directory (skip if review mode opted out)
             if (projectShouldExportMemory) {
               try {
+                progress.start("Exporting to MEMORY.md...");
                 const exportResult = await exportClaudeMemory(playbook, projectId, opts.config);
+                progress.stop("Memory exported.");
                 log(`state=memory_exported memoryDir=${exportResult.memoryDir}`, true);
               } catch (exportError) {
+                progress.stop("Memory export failed.");
                 warn(`Memory export failed: ${toErrorMessage(exportError)}`);
                 result.errors.push(`Memory export failed: ${toErrorMessage(exportError)}`);
               }
@@ -909,6 +926,10 @@ export async function claudeImprove(opts: ImproveOptions): Promise<ImproveResult
     log(
       `state=done processed=${result.sessionsProcessed} accepted=${result.deltasAccepted} rejected=${result.deltasRejected}`,
       true
+    );
+    progress.info(
+      `Done. Processed ${result.sessionsProcessed} session${result.sessionsProcessed === 1 ? "" : "s"}, ` +
+      `${result.deltasAccepted} learning${result.deltasAccepted === 1 ? "" : "s"} accepted.`
     );
     return result;
   } finally {

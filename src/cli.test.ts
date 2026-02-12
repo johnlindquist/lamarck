@@ -35,7 +35,7 @@ describe("cli", () => {
     expect(claudeImproveFn).toHaveBeenCalledTimes(1);
     expect(claudeImproveFn).toHaveBeenCalledWith(
       expect.objectContaining({
-        projectId: undefined,
+        projectId: process.cwd(),
         sessionId: undefined,
         days: 7,
         maxSessions: 25,

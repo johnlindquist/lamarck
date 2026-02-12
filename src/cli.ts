@@ -1,10 +1,12 @@
-#!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Command } from "commander";
 import { claudeImprove } from "./orchestrator.js";
 import { loadConfig } from "./config.js";
 import { isInteractive } from "./review.js";
+import { analyzeSkill } from "./skill.js";
+import type { SkillOutputMode } from "./skill-output.js";
 
 interface CliDependencies {
   claudeImproveFn?: typeof claudeImprove;
@@ -15,7 +17,7 @@ interface CliDependencies {
 
 function addCommonOptions(cmd: Command): Command {
   return cmd
-    .option("--project <path>", "Specific project path to analyze")
+    .option("--project <path>", "Project path to analyze (defaults to cwd)", process.cwd())
     .option("--session-id <id>", "Process a specific session (hook mode)")
     .option("--days <n>", "Lookback window in days (advanced)", "7")
     .option("--max-sessions <n>", "Maximum sessions to process (advanced)", "25")
@@ -32,8 +34,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
   const program = new Command();
 
   program
-    .name("claude-improve")
-    .description("Analyze Claude Code sessions and extract high-signal learnings into MEMORY.md");
+    .name("lamarck")
+    .description("Analyze Claude Code sessions and extract high-signal learnings into MEMORY.md")
+    .enablePositionalOptions()
+    .passThroughOptions();
 
   // Default command: batch mode
   const defaultCmd = addCommonOptions(program)
@@ -125,7 +129,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
       // Interactive review mode
       const { intro, outro } = await import("@clack/prompts");
 
-      intro("claude-improve · review");
+      intro("lamarck · review");
 
       try {
         const result = await runClaudeImprove({
@@ -157,6 +161,65 @@ export function createProgram(deps: CliDependencies = {}): Command {
 
   program.addCommand(reviewCmd);
 
+  // Skill analysis subcommand
+  const skillCmd = new Command("skill")
+    .description("Analyze how well a skill is performing across conversations")
+    .argument("<skill-name>", "Name of the skill to analyze (e.g., oracle-packx)")
+    .option("--mode <mode>", "Analysis mode: suggest|gaps|report|auto-improve", "suggest")
+    .option("--deep", "Also grep session files for skill invocations (slower, more thorough)")
+    .option("--force", "Ignore cached state and reprocess all sessions")
+    .option("--max-sessions <n>", "Maximum sessions to analyze", "15")
+    .option("--model <model>", "Claude model to use (opus, sonnet, haiku)", "opus")
+    .option("--apply", "With --auto-improve: overwrite SKILL.md after confirmation")
+    .option("--verbose", "Enable verbose logging")
+    .option("--store-dir <path>", "Override storage directory")
+    .action(async (skillName: string, opts) => {
+      const config = runLoadConfig({
+        verbose: opts.verbose ?? false,
+        storeDir: opts.storeDir,
+      });
+
+      if (opts.verbose) {
+        process.env.CLAUDE_IMPROVE_VERBOSE = "true";
+      }
+
+      const mode = opts.mode as SkillOutputMode;
+      const validModes: SkillOutputMode[] = ["suggest", "gaps", "report", "auto-improve"];
+      if (!validModes.includes(mode)) {
+        stderr(`Invalid mode "${opts.mode}". Must be one of: ${validModes.join(", ")}`);
+        process.exitCode = 2;
+        return;
+      }
+
+      try {
+        const result = await analyzeSkill({
+          skillName,
+          mode,
+          config,
+          deep: opts.deep ?? false,
+          force: opts.force ?? false,
+          maxSessions: Number(opts.maxSessions),
+          apply: opts.apply ?? false,
+          verbose: opts.verbose ?? false,
+          model: opts.model,
+        });
+
+        stdout(result.output);
+
+        if (result.errors.length > 0) {
+          for (const err of result.errors) {
+            stderr(`Warning: ${err}`);
+          }
+          process.exitCode = 1;
+        }
+      } catch (err: any) {
+        stderr(`Fatal error: ${err.message}`);
+        process.exitCode = 2;
+      }
+    });
+
+  program.addCommand(skillCmd);
+
   return program;
 }
 
@@ -172,7 +235,15 @@ function isDirectExecution(): boolean {
   const entryFile = process.argv[1];
   if (!entryFile) return false;
 
-  const entryFileUrl = pathToFileURL(path.resolve(entryFile)).href;
+  // Resolve symlinks (npm link creates double symlinks that break naive comparison)
+  let resolvedEntryFile: string;
+  try {
+    resolvedEntryFile = fs.realpathSync(path.resolve(entryFile));
+  } catch {
+    resolvedEntryFile = path.resolve(entryFile);
+  }
+
+  const entryFileUrl = pathToFileURL(resolvedEntryFile).href;
   return import.meta.url === entryFileUrl;
 }
 

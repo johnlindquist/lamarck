@@ -1,10 +1,10 @@
 {
-  "name": "claude-code-improve",
-  "version": "0.1.0",
+  "name": "lamarck",
+  "version": "0.1.1",
   "description": "Analyze Claude Code sessions and extract high-signal learnings into MEMORY.md files",
   "type": "module",
   "bin": {
-    "claude-improve": "./dist/cli.js"
+    "lamarck": "./dist/cli.js"
   },
   "exports": {
     ".": {
@@ -13,15 +13,33 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "lamarck.png"
   ],
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dev": "tsx src/cli.ts"
+    "dev": "tsx src/cli.ts",
+    "prepublishOnly": "npm run build"
   },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "ai",
+    "memory",
+    "learning",
+    "cli",
+    "skills",
+    "improvement"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/johnlindquist/lamarck.git"
+  },
+  "homepage": "https://github.com/johnlindquist/lamarck#readme",
+  "author": "John Lindquist",
   "dependencies": {
     "@clack/prompts": "^1.0.0",
     "clipboardy": "^5.2.1",

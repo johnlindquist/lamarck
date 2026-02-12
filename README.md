@@ -1,6 +1,14 @@
-# claude-code-improve
+# lamarck
+
+<p align="center">
+  <img src="./lamarck.png" alt="Lamarck" width="200" />
+</p>
 
 Automatically learns from your Claude Code conversation history and writes what it discovers into `MEMORY.md` files that get loaded into future sessions. Run it once, on a cron, or as a post-conversation hook — it tracks what it's already processed so it never re-scans the same sessions.
+
+## Why "Lamarck"?
+
+Jean-Baptiste Lamarck proposed that organisms pass on traits acquired during their lifetime to the next generation. A blacksmith's children inherit strong arms. That's exactly what this tool does — traits Claude acquires during a coding session (patterns, pitfalls, preferences) get inherited by future sessions through MEMORY.md. Darwinian evolution says only random mutations survive; Lamarckian evolution says experience matters. Your Claude gets smarter because of what it lived through.
 
 ## How it works
 
@@ -44,63 +52,123 @@ Each "bullet" in the playbook has a maturity lifecycle: **candidate** → **esta
 ## Installation
 
 ```bash
-# Clone and build
-git clone <repo-url>
-cd claude-code-improve
-npm install
-npm run build
+npx lamarck
+```
 
-# Link globally (optional)
-npm link
+Or install globally:
+
+```bash
+npm install -g lamarck
 ```
 
 Requires Node.js >= 18 and a working `claude` CLI (used for LLM reflection calls).
 
 ## Usage
 
-### Zero-arg default (recommended)
+### `lamarck` — Learn from sessions (default)
 
 ```bash
-claude-improve
+lamarck
 ```
 
 On first run, bootstraps from the last 14 days of history, picks the highest-signal sessions, and processes them. On subsequent runs, only processes new conversations since the last run.
 
-### Dry run (preview without writing)
-
 ```bash
-claude-improve --dry-run --verbose
+lamarck --dry-run --verbose
 ```
 
-Shows what deltas would be generated and which MEMORY.md files would be updated, without actually writing anything. The `--verbose` flag adds detailed progress logging.
-
-### Single project
+Preview what would change without writing anything.
 
 ```bash
-claude-improve --project ~/dev/my-app
+lamarck --project ~/dev/my-app
 ```
 
-Only processes sessions for a specific project.
-
-### Hook mode (post-conversation)
+Only process sessions for a specific project.
 
 ```bash
-claude-improve --session-id <uuid> --project ~/dev/my-app
+lamarck --session-id <uuid> --project ~/dev/my-app
 ```
 
-Processes a specific session immediately (plus 1-2 queued sessions as catch-up). Designed for use as a post-conversation hook or trigger.
-
-### All options
+Process a specific session immediately (hook mode). Designed for use as a post-conversation hook.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--project <path>` | Process only this project | all projects |
+| `--project <path>` | Process only this project | cwd |
 | `--session-id <id>` | Process a specific session (hook mode) | — |
-| `--dry-run` | Preview changes without writing | false |
-| `--verbose` | Detailed progress logging | false |
+| `--dry-run` | Preview changes without writing | `false` |
+| `--days <n>` | Lookback window in days | `7` |
+| `--max-sessions <n>` | Max sessions to process | `25` |
+| `--verbose` | Detailed progress logging | `false` |
 | `--store-dir <path>` | Override storage directory | `~/.claude-improve` |
-| `--days <n>` | Lookback window in days (advanced) | 7 |
-| `--max-sessions <n>` | Max sessions to process (advanced) | 25 |
+
+### `lamarck review` — Interactive review
+
+```bash
+lamarck review
+```
+
+Interactively review extracted learnings and choose where to route them. Requires a TTY — falls back to batch mode in non-interactive environments (CI, pipes).
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--local-path <path>` | Default local output path | `./LEARNINGS.md` |
+| `--project <path>` | Process only this project | cwd |
+| `--session-id <id>` | Process a specific session | — |
+| `--days <n>` | Lookback window in days | `7` |
+| `--max-sessions <n>` | Max sessions to process | `25` |
+| `--verbose` | Detailed progress logging | `false` |
+| `--store-dir <path>` | Override storage directory | `~/.claude-improve` |
+
+### `lamarck skill <name>` — Analyze a skill
+
+Analyze how well a Claude Code skill (SKILL.md) is performing across real conversations. Reads session transcripts where the skill was invoked, evaluates adherence to the skill's guidance, and produces actionable feedback.
+
+```bash
+# Quick suggestions for improving a skill
+lamarck skill oracle-packx
+
+# Find gaps in coverage
+lamarck skill oracle-packx --mode gaps
+
+# Full per-session report
+lamarck skill oracle-packx --mode report
+
+# Auto-generate an improved SKILL.md
+lamarck skill oracle-packx --mode auto-improve
+
+# Auto-improve and overwrite the original (with confirmation prompt)
+lamarck skill oracle-packx --mode auto-improve --apply
+
+# Thorough search including grepping session files
+lamarck skill oracle-packx --deep
+
+# Use a different model
+lamarck skill oracle-packx --model sonnet
+```
+
+#### Modes
+
+| Mode | Description |
+|------|-------------|
+| `suggest` | **(default)** Strengths, weaknesses, gaps, and prioritized suggestions for improvement |
+| `gaps` | Focused view of what the skill doesn't cover — recurring gaps and one-off misses |
+| `report` | Full detailed report with per-session breakdowns (adherence scores, failures, user frustrations) |
+| `auto-improve` | All of the above, plus generates a rewritten SKILL.md with the improvements applied |
+
+#### Options
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--mode <mode>` | Analysis mode: `suggest`, `gaps`, `report`, `auto-improve` | `suggest` |
+| `--deep` | Also grep session files for skill invocations (slower, more thorough) | `false` |
+| `--force` | Ignore cached state and reprocess all sessions | `false` |
+| `--max-sessions <n>` | Max sessions to analyze | `15` |
+| `--model <model>` | Claude model to use: `opus`, `sonnet`, `haiku` | `opus` |
+| `--apply` | With `auto-improve`: overwrite SKILL.md after confirmation | `false` |
+| `--verbose` | Detailed progress logging | `false` |
+| `--store-dir <path>` | Override storage directory | `~/.claude-improve` |
+
+Without `--apply`, auto-improve writes to `SKILL.md.improved` alongside the original. With `--apply`, it prompts for confirmation before overwriting. Sessions already analyzed are cached — use `--force` to reprocess them.
 
 ## What it produces
 
@@ -138,7 +206,7 @@ Each category gets its own file (`workflow.md`, `tooling.md`, `preferences.md`, 
 
 ### Playbook (YAML)
 
-The internal knowledge store at `~/.claude-improve/projects/<encoded-project>/playbook.yaml`. Contains all bullets with metadata:
+The internal knowledge store at `~/.lamarck/projects/<encoded-project>/playbook.yaml`. Contains all bullets with metadata:
 
 ```yaml
 schema_version: 2
@@ -173,7 +241,7 @@ The system infers the right mode from context — no configuration needed:
 
 ## State management
 
-State lives at `~/.claude-improve/state.json` (separate from the playbook — operational state vs knowledge content). It tracks:
+State lives at `~/.lamarck/state.json` (separate from the playbook — operational state vs knowledge content). It tracks:
 
 - **History cursor**: byte offset + inode into `~/.claude/history.jsonl` so only new lines are read
 - **Per-project queues**: sessions discovered but not yet processed, with retry counts
@@ -182,7 +250,7 @@ State lives at `~/.claude-improve/state.json` (separate from the playbook — op
 The existing `processed.jsonl` per-project ledger (append-only) serves as the canonical "already learned from this session" truth.
 
 ```
-~/.claude-improve/
+~/.lamarck/
 ├── state.json                              # Global cursor + queues
 └── projects/
     ├── -Users-you-dev-my-app/
@@ -241,7 +309,7 @@ All configuration has sensible defaults. Override via `loadConfig()` in code or 
 |---------|---------|-------------|
 | `claudeHomeDir` | `~/.claude` | Claude Code home directory |
 | `claudeHistoryPath` | `~/.claude/history.jsonl` | Global history file |
-| `storeDir` | `~/.claude-improve` | Where playbooks and state live |
+| `storeDir` | `~/.lamarck` | Where playbooks and state live |
 | `maxMemoryLines` | 200 | Max lines in MEMORY.md |
 | `decayHalfLifeDays` | 90 | Feedback confidence half-life |
 | `harmfulMultiplier` | 4 | Weight harmful feedback higher |
@@ -262,7 +330,7 @@ npm run test:watch                        # Watch mode
 
 ```bash
 # Run every 6 hours
-0 */6 * * * /usr/local/bin/node /path/to/claude-code-improve/dist/cli.js >> /tmp/claude-improve.log 2>&1
+0 */6 * * * npx lamarck >> /tmp/lamarck.log 2>&1
 ```
 
 ## Example: post-conversation hook
@@ -271,7 +339,7 @@ Add to your shell profile or Claude Code hooks:
 
 ```bash
 # After each Claude session, process that session
-claude-improve --session-id "$SESSION_ID" --project "$PROJECT_PATH"
+lamarck --session-id "$SESSION_ID" --project "$PROJECT_PATH"
 ```
 
 ## License

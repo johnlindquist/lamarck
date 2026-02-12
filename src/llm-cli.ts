@@ -78,14 +78,15 @@ function extractJson(text: string): string {
  */
 async function invokeClaudeCLI(
   prompt: string,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  model: string = "sonnet"
 ): Promise<string> {
   const claudeBin = getClaudeBin();
 
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
       claudeBin,
-      ["-p", "-", "--output-format", "json", "--model", "sonnet"],
+      ["-p", "-", "--output-format", "json", "--model", model],
       {
         timeout: timeoutMs,
         env: { ...process.env },
@@ -216,10 +217,13 @@ function normalizeDeltas(parsed: unknown): unknown {
 /**
  * Create an LLMIO adapter that uses the local `claude` CLI binary.
  *
- * This allows claude-code-improve to use the user's existing Claude login
+ * This allows lamarck to use the user's existing Claude login
  * (Pro/Max subscription) without requiring a separate API key.
  */
-export function createClaudeCLIIO(timeoutMs: number = DEFAULT_TIMEOUT_MS): LLMIO {
+export function createClaudeCLIIO(
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  model: string = "sonnet"
+): LLMIO {
   return {
     async generateObject<T>(options: {
       schema?: z.ZodSchema<T>;
@@ -236,7 +240,7 @@ export function createClaudeCLIIO(timeoutMs: number = DEFAULT_TIMEOUT_MS): LLMIO
 
 IMPORTANT: Your response MUST be ONLY a valid JSON object matching the requested schema. No markdown, no explanation, no code fences — just the raw JSON object.`;
 
-      const responseText = await invokeClaudeCLI(jsonPrompt, timeoutMs);
+      const responseText = await invokeClaudeCLI(jsonPrompt, timeoutMs, model);
       const jsonText = extractJson(responseText);
 
       let parsed: unknown;
